@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ColoraMagia - Disegni da Colorare</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Font: Fredoka (perfetto per bambini, tondeggiante e allegro) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- PDF.js tramite CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+
+    <!-- Phosphor Icons per icone grandi e chiare -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            overscroll-behavior: none;
+            -webkit-user-select: none;
+            user-select: none;
+            background: #f0f9ff;
+        }
+
+        /* Impedisce lo scroll/zoom quando si colora con il dito */
+        .drawing-area {
+            touch-action: none;
+        }
+
+        /* Effetto multiply sul canvas di disegno così i contorni neri restano sempre visibili */
+        #drawCanvas {
+            mix-blend-mode: multiply;
+        }
+
+        /* Animazione morbida per i pulsanti bambini */
+        .kid-btn {
+            transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+        }
+        .kid-btn:active {
+            transform: scale(0.92);
+        }
+
+        /* Nasconde scrollbar orizzontale della palette su mobile mantenendo lo scroll fluido */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Selezione colore attivo */
+        .color-swatch.active {
+            transform: scale(1.18);
+            box-shadow: 0 0 0 4px #ffffff, 0 0 0 7px #0ea5e9;
+            z-index: 10;
+        }
+
+        /* Input color personalizzato rotondo */
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch {
+            border: none;
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="h-[100dvh] w-screen overflow-hidden flex flex-col">
+
+    <!-- HEADER / BARRA SUPERIORE -->
+    <header class="flex-shrink-0 bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-500 text-white px-2.5 py-2 shadow-md z-20 flex items-center justify-between gap-2">
+        <!-- Logo e Titolo -->
+        <div class="flex items-center gap-1.5">
+            <div class="bg-white text-indigo-600 p-1.5 rounded-2xl shadow-sm flex items-center justify-center">
+                <i class="ph-fill ph-paint-brush-broad text-xl sm:text-2xl"></i>
+            </div>
+            <span class="font-bold text-base sm:text-lg tracking-wide hidden sm:inline">ColoraMagia</span>
+        </div>
+
+        <!-- Pulsante Carica PDF / Immagine -->
+        <div class="flex items-center gap-1.5 flex-1 justify-center">
+            <label for="fileInput" class="kid-btn cursor-pointer bg-amber-400 hover:bg-amber-300 text-amber-950 font-bold text-xs sm:text-sm px-3 py-2 rounded-2xl shadow-md flex items-center gap-1.5 border-b-4 border-amber-600 active:border-b-0">
+                <i class="ph-bold ph-file-arrow-up text-lg"></i>
+                <span>Carica PDF o Foto</span>
+            </label>
+            <input type="file" id="fileInput" accept=".pdf,image/png,image/jpeg,image/jpg,image/webp" class="hidden">
+
+            <!-- Disegni Pronti -->
+            <button id="presetStarBtn" class="kid-btn bg-white/20 hover:bg-white/30 text-white p-2 rounded-2xl flex items-center justify-center" title="Disegno Stella">
+                <i class="ph-fill ph-star text-lg text-yellow-300"></i>
+            </button>
+            <button id="presetFlowerBtn" class="kid-btn bg-white/20 hover:bg-white/30 text-white p-2 rounded-2xl flex items-center justify-center" title="Disegno Fiore">
+                <i class="ph-fill ph-flower-lotus text-lg text-pink-300"></i>
+            </button>
+        </div>
+
+        <!-- Azioni Rapide: Undo, Pulisci, Salva -->
+        <div class="flex items-center gap-1.5">
+            <button id="undoBtn" class="kid-btn bg-white/20 hover:bg-white/30 disabled:opacity-40 text-white p-2 rounded-2xl flex items-center justify-center" title="Annulla ultimo tratto" disabled>
+                <i class="ph-bold ph-arrow-u-up-left text-lg sm:text-xl"></i>
+            </button>
+            <button id="clearBtn" class="kid-btn bg-rose-500 hover:bg-rose-400 text-white p-2 rounded-2xl shadow flex items-center justify-center" title="Pulisci tutto">
+                <i class="ph-bold ph-trash text-lg sm:text-xl"></i>
+            </button>
+            <button id="saveBtn" class="kid-btn bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-bold p-2 sm:px-3 rounded-2xl shadow-md flex items-center gap-1 border-b-4 border-emerald-600 active:border-b-0" title="Salva Disegno">
+                <i class="ph-bold ph-download-simple text-lg sm:text-xl"></i>
+                <span class="hidden md:inline text-sm">Salva</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- BARRA NAVIGAZIONE PDF (visibile solo se si carica un PDF multi-pagina) -->
+    <div id="pdfNavBar" class="hidden flex-shrink-0 bg-indigo-50 border-b border-indigo-200 px-3 py-1.5 flex items-center justify-center gap-4 z-10">
+        <button id="prevPageBtn" class="kid-btn bg-indigo-500 hover:bg-indigo-400 disabled:bg-indigo-200 text-white font-bold px-3 py-1 rounded-xl text-xs sm:text-sm flex items-center gap-1 shadow-sm">
+            <i class="ph-bold ph-caret-left"></i>
+            <span>Precedente</span>
+        </button>
+        <span id="pageIndicator" class="font-bold text-indigo-900 text-xs sm:text-sm bg-white px-3 py-1 rounded-xl shadow-inner">
+            Pagina 1 di 1
+        </span>
+        <button id="nextPageBtn" class="kid-btn bg-indigo-500 hover:bg-indigo-400 disabled:bg-indigo-200 text-white font-bold px-3 py-1 rounded-xl text-xs sm:text-sm flex items-center gap-1 shadow-sm">
+            <span>Successiva</span>
+            <i class="ph-bold ph-caret-right"></i>
+        </button>
+    </div>
+
+    <!-- AREA CENTRALE DI DISEGNO -->
+    <main id="canvasWrapper" class="relative flex-1 w-full bg-slate-200/70 flex items-center justify-center overflow-hidden p-2 sm:p-4">
+        <!-- Contenitore del foglio con ombra realistica -->
+        <div id="paperContainer" class="relative bg-white shadow-2xl rounded-2xl overflow-hidden flex items-center justify-center" style="max-width: 100%; max-height: 100%;">
+            <!-- Livello 1: Disegno di sfondo (PDF o Immagine o SVG integrato) -->
+            <canvas id="bgCanvas" class="block max-w-full max-h-full"></canvas>
+            <!-- Livello 2: Tratti colorati dal bambino (con mix-blend-mode: multiply) -->
+            <canvas id="drawCanvas" class="drawing-area absolute inset-0 w-full h-full cursor-crosshair"></canvas>
+        </div>
+
+        <!-- Loader caricamento PDF -->
+        <div id="loadingOverlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-sm z-30 flex flex-col items-center justify-center gap-3">
+            <div class="w-14 h-14 border-4 border-sky-200 border-t-sky-500 rounded-full animate-spin"></div>
+            <p class="font-bold text-sky-900 text-lg">Caricamento disegno...</p>
+        </div>
+    </main>
+
+    <!-- DOCK INFERIORE: STRUMENTI E PALETTE COLORI -->
+    <footer class="flex-shrink-0 bg-white border-t-2 border-sky-100 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-2 py-2.5 sm:px-4 z-20 flex flex-col gap-2">
+        
+        <!-- Riga 1: Strumenti (Pennello, Gomma, Dimensioni) -->
+        <div class="flex items-center justify-between gap-2 max-w-2xl w-full mx-auto">
+            <!-- Modalità Pennello / Gomma -->
+            <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl">
+                <button id="brushModeBtn" class="kid-btn px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 bg-sky-500 text-white shadow">
+                    <i class="ph-fill ph-paint-brush text-base sm:text-lg"></i>
+                    <span>Pennello</span>
+                </button>
+                <button id="eraserModeBtn" class="kid-btn px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 text-slate-600 hover:bg-slate-200">
+                    <i class="ph-fill ph-eraser text-base sm:text-lg"></i>
+                    <span>Gomma</span>
+                </button>
+            </div>
+
+            <!-- Dimensione Pennello -->
+            <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl">
+                <button data-size="10" class="size-btn kid-btn w-9 h-9 rounded-xl flex items-center justify-center hover:bg-slate-200" title="Piccolo">
+                    <span class="w-2.5 h-2.5 rounded-full bg-slate-700 block"></span>
+                </button>
+                <button data-size="22" class="size-btn active kid-btn w-9 h-9 rounded-xl flex items-center justify-center bg-sky-500 text-white shadow" title="Medio">
+                    <span class="w-4 h-4 rounded-full bg-current block"></span>
+                </button>
+                <button data-size="40" class="size-btn kid-btn w-9 h-9 rounded-xl flex items-center justify-center hover:bg-slate-200" title="Grande">
+                    <span class="w-6 h-6 rounded-full bg-slate-700 block"></span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Riga 2: Palette Colori Vivaci -->
+        <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1.5 px-2 max-w-3xl w-full mx-auto justify-start sm:justify-center">
+            <!-- I pulsanti colore vengono generati da JS -->
+            <div id="colorPalette" class="flex items-center gap-2.5 sm:gap-3"></div>
+
+            <!-- Selettore Colore Libero -->
+            <div class="relative flex-shrink-0" title="Scegli qualsiasi colore">
+                <input type="color" id="customColorPicker" value="#ff00aa" class="w-10 h-10 sm:w-11 sm:h-11 rounded-full cursor-pointer shadow-md border-2 border-white ring-2 ring-slate-200">
+            </div>
+        </div>
+    </footer>
+
+    <!-- MODALE DI CONFERMA PULISCI TUTTO (No alert/confirm!) -->
+    <div id="confirmModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-xs w-full p-6 text-center flex flex-col gap-4 border-4 border-rose-100">
+            <div class="w-16 h-16 bg-rose-100 text-rose-500 rounded-full flex items-center justify-center mx-auto">
+                <i class="ph-fill ph-trash text-3xl"></i>
+            </div>
+            <h3 class="font-bold text-xl text-slate-800">Vuoi cancellare i colori?</h3>
+            <p class="text-slate-500 text-sm">Il disegno sotto resterà al sicuro, spariranno solo i tratti colorati.</p>
+            <div class="flex items-center gap-3 mt-2">
+                <button id="cancelClearBtn" class="kid-btn flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-2xl">
+                    No, torna
+                </button>
+                <button id="confirmClearBtn" class="kid-btn flex-1 bg-rose-500 hover:bg-rose-400 text-white font-bold py-3 rounded-2xl shadow-md">
+                    Sì, pulisci!
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFICHE -->
+    <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-300 fixed top-20 left-1/2 -translate-x-1/2 bg-slate-800 text-white font-semibold px-4 py-2 rounded-2xl shadow-xl z-50 text-sm flex items-center gap-2">
+        <i class="ph-fill ph-check-circle text-emerald-400 text-lg"></i>
+        <span id="toastMsg">Fatto!</span>
+    </div>
+
+    <script>
+        // ==========================================
+        // STATO DELL'APPLICAZIONE
+        // ==========================================
+        const state = {
+            color: '#ef4444',        // Rosso di default
+            brushSize: 22,           // Medio di default
+            isEraser: false,
+            isDrawing: false,
+            lastX: 0,
+            lastY: 0,
+            history: [],             // Stack per Undo (ImageData)
+            maxHistory: 15,
+            pdfDoc: null,
+            pdfPageNum: 1,
+            pdfPageCount: 0,
+            currentPreset: 'star'    // 'star', 'flower', 'image', 'pdf'
+        };
+
+        const COLORS = [
+            { name: 'Rosso', hex: '#ef4444' },
+            { name: 'Arancione', hex: '#f97316' },
+            { name: 'Giallo', hex: '#facc15' },
+            { name: 'Verde', hex: '#22c55e' },
+            { name: 'Azzurro', hex: '#38bdf8' },
+            { name: 'Blu', hex: '#2563eb' },
+            { name: 'Viola', hex: '#a855f7' },
+            { name: 'Rosa', hex: '#ec4899' },
+            { name: 'Marrone', hex: '#92400e' },
+            { name: 'Nero', hex: '#1e293b' }
+        ];
+
+        // Riferimenti DOM
+        const canvasWrapper = document.getElementById('canvasWrapper');
+        const paperContainer = document.getElementById('paperContainer');
+        const bgCanvas = document.getElementById('bgCanvas');
+        const drawCanvas = document.getElementById('drawCanvas');
+        const bgCtx = bgCanvas.getContext('2d');
+        const drawCtx = drawCanvas.getContext('2d');
+
+        const fileInput = document.getElementById('fileInput');
+        const pdfNavBar = document.getElementById('pdfNavBar');
+        const prevPageBtn = document.getElementById('prevPageBtn');
+        const nextPageBtn = document.getElementById('nextPageBtn');
+        const pageIndicator = document.getElementById('pageIndicator');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+
+        const colorPalette = document.getElementById('colorPalette');
+        const customColorPicker = document.getElementById('customColorPicker');
+        const brushModeBtn = document.getElementById('brushModeBtn');
+        const eraserModeBtn = document.getElementById('eraserModeBtn');
+        const sizeButtons = document.querySelectorAll('.size-btn');
+
+        const undoBtn = document.getElementById('undoBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const confirmModal = document.getElementById('confirmModal');
+        const cancelClearBtn = document.getElementById('cancelClearBtn');
+        const confirmClearBtn = document.getElementById('confirmClearBtn');
+        const presetStarBtn = document.getElementById('presetStarBtn');
+        const presetFlowerBtn = document.getElementById('presetFlowerBtn');
+
+        // ==========================================
+        // INIZIALIZZAZIONE
+        // ==========================================
+        function init() {
+            buildColorPalette();
+            bindEvents();
+            loadPresetDrawing('star');
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        function buildColorPalette() {
+            COLORS.forEach((c, idx) => {
+                const btn = document.createElement('button');
+                btn.className = `color-swatch kid-btn flex-shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full shadow-md border-2 border-white ${idx === 0 ? 'active' : ''}`;
+                btn.style.backgroundColor = c.hex;
+                btn.title = c.name;
+                btn.setAttribute('aria-label', c.name);
+                btn.addEventListener('click', () => {
+                    selectColor(c.hex, btn);
+                });
+                colorPalette.appendChild(btn);
+            });
+        }
+
+        function selectColor(hex, activeBtn = null) {
+            state.color = hex;
+            state.isEraser = false;
+            updateToolUI();
+
+            document.querySelectorAll('.color-swatch').forEach(el => el.classList.remove('active'));
+            if (activeBtn) {
+                activeBtn.classList.add('active');
+            }
+        }
+
+        function updateToolUI() {
+            if (state.isEraser) {
+                eraserModeBtn.className = 'kid-btn px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 bg-sky-500 text-white shadow';
+                brushModeBtn.className = 'kid-btn px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 text-slate-600 hover:bg-slate-200';
+            } else {
+                brushModeBtn.className = 'kid-btn px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 bg-sky-500 text-white shadow';
+                eraserModeBtn.className = 'kid-btn px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 text-slate-600 hover:bg-slate-200';
+            }
+        }
+
+        // ==========================================
+        // DIMENSIONAMENTO CANVAS
+        // ==========================================
+        function setCanvasDimensions(w, h) {
+            bgCanvas.width = w;
+            bgCanvas.height = h;
+            drawCanvas.width = w;
+            drawCanvas.height = h;
+
+            // Calcola dimensione visiva massima per stare comodamente dentro lo schermo
+            const pad = window.innerWidth < 640 ? 16 : 32;
+            const maxW = Math.max(100, canvasWrapper.clientWidth - pad);
+            const maxH = Math.max(100, canvasWrapper.clientHeight - pad);
+            const ratio = Math.min(maxW / w, maxH / h);
+
+            paperContainer.style.width = `${Math.floor(w * ratio)}px`;
+            paperContainer.style.height = `${Math.floor(h * ratio)}px`;
+            bgCanvas.style.width = '100%';
+            bgCanvas.style.height = '100%';
+
+            clearHistory();
+        }
+
+        // ==========================================
+        // DISEGNI INTEGRATI (Stella & Fiore)
+        // ==========================================
+        function loadPresetDrawing(type) {
+            state.pdfDoc = null;
+            pdfNavBar.classList.add('hidden');
+            state.currentPreset = type;
+
+            // Formato A4 verticale pulito ad alta risoluzione
+            const w = 900;
+            const h = 1200;
+            setCanvasDimensions(w, h);
+
+            // Sfondo bianco
+            bgCtx.fillStyle = '#ffffff';
+            bgCtx.fillRect(0, 0, w, h);
+
+            bgCtx.strokeStyle = '#111827';
+            bgCtx.fillStyle = '#111827';
+            bgCtx.lineWidth = 10;
+            bgCtx.lineCap = 'round';
+            bgCtx.lineJoin = 'round';
+
+            if (type === 'star') {
+                drawCuteStar(bgCtx, w / 2, h / 2 - 20);
+            } else {
+                drawCuteFlower(bgCtx, w / 2, h / 2 - 40);
+            }
+
+            // Pulisci livello colori
+            drawCtx.clearRect(0, 0, w, h);
+        }
+
+        function drawCuteStar(ctx, cx, cy) {
+            const outerR = 320;
+            const innerR = 145;
+            const points = 5;
+
+            ctx.beginPath();
+            for (let i = 0; i < points * 2; i++) {
+                const r = i % 2 === 0 ? outerR : innerR;
+                const angle = (i * Math.PI) / points - Math.PI / 2;
+                const x = cx + Math.cos(angle) * r;
+                const y = cy + Math.sin(angle) * r;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.stroke();
+
+            // Occhietti sorridenti
+            ctx.beginPath();
+            ctx.arc(cx - 55, cy - 20, 22, 0, Math.PI * 2);
+            ctx.arc(cx + 55, cy - 20, 22, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Pupille bianche
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(cx - 61, cy - 27, 8, 0, Math.PI * 2);
+            ctx.arc(cx + 49, cy - 27, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Sorriso
+            ctx.strokeStyle = '#111827';
+            ctx.beginPath();
+            ctx.arc(cx, cy + 15, 55, 0.2 * Math.PI, 0.8 * Math.PI);
+            ctx.stroke();
+
+            // Guanciotte ovali
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.ellipse(cx - 88, cy + 18, 22, 14, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(cx + 88, cy + 18, 22, 14, 0, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Nuvoletta in basso
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.arc(cx - 190, cy + 360, 75, Math.PI * 0.5, Math.PI * 1.5);
+            ctx.arc(cx - 90, cy + 320, 95, Math.PI * 1.0, Math.PI * 1.85);
+            ctx.arc(cx + 60, cy + 315, 100, Math.PI * 1.15, Math.PI * 1.9);
+            ctx.arc(cx + 190, cy + 360, 75, Math.PI * 1.5, Math.PI * 0.5);
+            ctx.closePath();
+            ctx.stroke();
+        }
+
+        function drawCuteFlower(ctx, cx, cy) {
+            // Gambo
+            ctx.beginPath();
+            ctx.moveTo(cx - 18, cy + 120);
+            ctx.quadraticCurveTo(cx - 10, cy + 300, cx - 22, cy + 480);
+            ctx.lineTo(cx + 22, cy + 480);
+            ctx.quadraticCurveTo(cx + 10, cy + 300, cx + 18, cy + 120);
+            ctx.stroke();
+
+            // Foglia sinistra
+            ctx.beginPath();
+            ctx.moveTo(cx - 18, cy + 310);
+            ctx.quadraticCurveTo(cx - 170, cy + 250, cx - 200, cy + 360);
+            ctx.quadraticCurveTo(cx - 110, cy + 410, cx - 18, cy + 350);
+            ctx.stroke();
+
+            // Foglia destra
+            ctx.beginPath();
+            ctx.moveTo(cx + 18, cy + 350);
+            ctx.quadraticCurveTo(cx + 170, cy + 290, cx + 200, cy + 400);
+            ctx.quadraticCurveTo(cx + 110, cy + 450, cx + 18, cy + 390);
+            ctx.stroke();
+
+            // Petali
+            const petalCount = 8;
+            for (let i = 0; i < petalCount; i++) {
+                const angle = (i * 2 * Math.PI) / petalCount;
+                const px = cx + Math.cos(angle) * 195;
+                const py = cy + Math.sin(angle) * 195;
+                ctx.beginPath();
+                ctx.arc(px, py, 95, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            // Centro del fiore
+            ctx.beginPath();
+            ctx.arc(cx, cy, 130, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.stroke();
+
+            // Faccina
+            ctx.fillStyle = '#111827';
+            ctx.beginPath();
+            ctx.arc(cx - 42, cy - 20, 18, 0, Math.PI * 2);
+            ctx.arc(cx + 42, cy - 20, 18, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(cx - 47, cy - 26, 6, 0, Math.PI * 2);
+            ctx.arc(cx + 37, cy - 26, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy + 12, 48, 0.2 * Math.PI, 0.8 * Math.PI);
+            ctx.stroke();
+        }
+
+        // ==========================================
+        // CARICAMENTO PDF E IMMAGINI
+        // ==========================================
+        async function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            loadingOverlay.classList.remove('hidden');
+
+            try {
+                if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+                    const arrayBuffer = await file.arrayBuffer();
+                    state.pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    state.pdfPageCount = state.pdfDoc.numPages;
+                    state.pdfPageNum = 1;
+                    state.currentPreset = 'pdf';
+
+                    updatePdfNavUI();
+                    await renderPdfPage(1);
+                    showToast(`PDF caricato (${state.pdfPageCount} pagine)!`);
+                } else if (file.type.startsWith('image/')) {
+                    state.pdfDoc = null;
+                    pdfNavBar.classList.add('hidden');
+                    state.currentPreset = 'image';
+
+                    const imgUrl = URL.createObjectURL(file);
+                    const img = new Image();
+                    img.onload = () => {
+                        setCanvasDimensions(img.width, img.height);
+                        bgCtx.fillStyle = '#ffffff';
+                        bgCtx.fillRect(0, 0, img.width, img.height);
+                        bgCtx.drawImage(img, 0, 0);
+                        drawCtx.clearRect(0, 0, img.width, img.height);
+                        URL.revokeObjectURL(imgUrl);
+                        loadingOverlay.classList.add('hidden');
+                        showToast('Immagine pronta da colorare!');
+                    };
+                    img.onerror = () => {
+                        loadingOverlay.classList.add('hidden');
+                        showToast('Errore nel caricamento dell\'immagine');
+                    };
+                    img.src = imgUrl;
+                    return;
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Impossibile aprire questo file.');
+            } finally {
+                loadingOverlay.classList.add('hidden');
+                fileInput.value = '';
+            }
+        }
+
+        async function renderPdfPage(pageNum) {
+            if (!state.pdfDoc) return;
+            loadingOverlay.classList.remove('hidden');
+
+            try {
+                const page = await state.pdfDoc.getPage(pageNum);
+                // Scala elevata per linee nitide su smartphone
+                const viewport = page.getViewport({ scale: 2.0 });
+
+                setCanvasDimensions(viewport.width, viewport.height);
+
+                bgCtx.fillStyle = '#ffffff';
+                bgCtx.fillRect(0, 0, viewport.width, viewport.height);
+
+                await page.render({
+                    canvasContext: bgCtx,
+                    viewport: viewport
+                }).promise;
+
+                drawCtx.clearRect(0, 0, viewport.width, viewport.height);
+                updatePdfNavUI();
+            } catch (err) {
+                console.error(err);
+                showToast('Errore nel rendering della pagina PDF');
+            } finally {
+                loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        function updatePdfNavUI() {
+            if (state.pdfDoc && state.pdfPageCount > 1) {
+                pdfNavBar.classList.remove('hidden');
+                pageIndicator.textContent = `Pagina ${state.pdfPageNum} di ${state.pdfPageCount}`;
+                prevPageBtn.disabled = state.pdfPageNum <= 1;
+                nextPageBtn.disabled = state.pdfPageNum >= state.pdfPageCount;
+            } else {
+                pdfNavBar.classList.add('hidden');
+            }
+        }
+
+        // ==========================================
+        // LOGICA DI DISEGNO FLUIDO (Touch + Mouse)
+        // ==========================================
+        function getPointerPos(e) {
+            const rect = drawCanvas.getBoundingClientRect();
+            const scaleX = drawCanvas.width / rect.width;
+            const scaleY = drawCanvas.height / rect.height;
+
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            return {
+                x: (clientX - rect.left) * scaleX,
+                y: (clientY - rect.top) * scaleY
+            };
+        }
+
+        function saveHistoryState() {
+            try {
+                const snap = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+                state.history.push(snap);
+                if (state.history.length > state.maxHistory) {
+                    state.history.shift();
+                }
+                undoBtn.disabled = state.history.length === 0;
+            } catch (err) {
+                console.warn('Undo non disponibile:', err);
+            }
+        }
+
+        function clearHistory() {
+            state.history = [];
+            undoBtn.disabled = true;
+        }
+
+        function startDrawing(e) {
+            e.preventDefault();
+            saveHistoryState();
+            state.isDrawing = true;
+
+            const pos = getPointerPos(e);
+            state.lastX = pos.x;
+            state.lastY = pos.y;
+
+            // Disegna anche un singolo puntino se il bambino tocca senza trascinare
+            drawCtx.save();
+            drawCtx.lineCap = 'round';
+            drawCtx.lineJoin = 'round';
+            drawCtx.lineWidth = state.brushSize * (drawCanvas.width / 800);
+
+            if (state.isEraser) {
+                drawCtx.globalCompositeOperation = 'destination-out';
+                drawCtx.fillStyle = 'rgba(0,0,0,1)';
+            } else {
+                drawCtx.globalCompositeOperation = 'source-over';
+                drawCtx.fillStyle = state.color;
+            }
+
+            drawCtx.beginPath();
+            drawCtx.arc(pos.x, pos.y, drawCtx.lineWidth / 2, 0, Math.PI * 2);
+            drawCtx.fill();
+            drawCtx.restore();
+        }
+
+        function draw(e) {
+            if (!state.isDrawing) return;
+            e.preventDefault();
+
+            const pos = getPointerPos(e);
+            drawCtx.save();
+            drawCtx.lineCap = 'round';
+            drawCtx.lineJoin = 'round';
+            drawCtx.lineWidth = state.brushSize * (drawCanvas.width / 800);
+
+            if (state.isEraser) {
+                drawCtx.globalCompositeOperation = 'destination-out';
+            } else {
+                drawCtx.globalCompositeOperation = 'source-over';
+                drawCtx.strokeStyle = state.color;
+            }
+
+            drawCtx.beginPath();
+            drawCtx.moveTo(state.lastX, state.lastY);
+            drawCtx.lineTo(pos.x, pos.y);
+            drawCtx.stroke();
+            drawCtx.restore();
+
+            state.lastX = pos.x;
+            state.lastY = pos.y;
+        }
+
+        function stopDrawing() {
+            state.isDrawing = false;
+        }
+
+        // ==========================================
+        // UNDO, PULISCI E SALVA
+        // ==========================================
+        function undoLastStroke() {
+            if (state.history.length === 0) return;
+            const prevState = state.history.pop();
+            drawCtx.putImageData(prevState, 0, 0);
+            undoBtn.disabled = state.history.length === 0;
+        }
+
+        function saveColoredDrawing() {
+            // Unisce sfondo + livello colori in modalità multiply su un canvas temporaneo
+            const outCanvas = document.createElement('canvas');
+            outCanvas.width = bgCanvas.width;
+            outCanvas.height = bgCanvas.height;
+            const outCtx = outCanvas.getContext('2d');
+
+            outCtx.fillStyle = '#ffffff';
+            outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+            outCtx.drawImage(bgCanvas, 0, 0);
+
+            outCtx.globalCompositeOperation = 'multiply';
+            outCtx.drawImage(drawCanvas, 0, 0);
+
+            const link = document.createElement('a');
+            link.download = `ColoraMagia_${Date.now()}.png`;
+            link.href = outCanvas.toDataURL('image/png');
+            link.click();
+
+            showToast('Disegno salvato sul telefono!');
+        }
+
+        // ==========================================
+        // EVENT LISTENERS
+        // ==========================================
+        function bindEvents() {
+            // Caricamento file
+            fileInput.addEventListener('change', handleFileUpload);
+
+            // Navigazione PDF
+            prevPageBtn.addEventListener('click', () => {
+                if (state.pdfPageNum > 1) {
+                    state.pdfPageNum--;
+                    renderPdfPage(state.pdfPageNum);
+                }
+            });
+            nextPageBtn.addEventListener('click', () => {
+                if (state.pdfPageNum < state.pdfPageCount) {
+                    state.pdfPageNum++;
+                    renderPdfPage(state.pdfPageNum);
+                }
+            });
+
+            // Disegni integrati
+            presetStarBtn.addEventListener('click', () => loadPresetDrawing('star'));
+            presetFlowerBtn.addEventListener('click', () => loadPresetDrawing('flower'));
+
+            // Strumenti
+            brushModeBtn.addEventListener('click', () => {
+                state.isEraser = false;
+                updateToolUI();
+            });
+            eraserModeBtn.addEventListener('click', () => {
+                state.isEraser = true;
+                updateToolUI();
+            });
+            customColorPicker.addEventListener('input', (e) => {
+                selectColor(e.target.value, null);
+            });
+
+            // Dimensioni pennello
+            sizeButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.brushSize = parseInt(btn.dataset.size, 10);
+                    sizeButtons.forEach(b => {
+                        b.className = 'size-btn kid-btn w-9 h-9 rounded-xl flex items-center justify-center hover:bg-slate-200 text-slate-700';
+                    });
+                    btn.className = 'size-btn active kid-btn w-9 h-9 rounded-xl flex items-center justify-center bg-sky-500 text-white shadow';
+                });
+            });
+
+            // Azioni
+            undoBtn.addEventListener('click', undoLastStroke);
+            saveBtn.addEventListener('click', saveColoredDrawing);
+
+            clearBtn.addEventListener('click', () => {
+                confirmModal.classList.remove('hidden');
+            });
+            cancelClearBtn.addEventListener('click', () => {
+                confirmModal.classList.add('hidden');
+            });
+            confirmClearBtn.addEventListener('click', () => {
+                saveHistoryState();
+                drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+                confirmModal.classList.add('hidden');
+                showToast('Foglio pulito!');
+            });
+
+            // Touch & Mouse sul canvas
+            drawCanvas.addEventListener('mousedown', startDrawing);
+            drawCanvas.addEventListener('mousemove', draw);
+            window.addEventListener('mouseup', stopDrawing);
+
+            drawCanvas.addEventListener('touchstart', startDrawing, { passive: false });
+            drawCanvas.addEventListener('touchmove', draw, { passive: false });
+            window.addEventListener('touchend', stopDrawing);
+            window.addEventListener('touchcancel', stopDrawing);
+
+            // Adattamento al ridimensionamento schermo / rotazione smartphone
+            window.addEventListener('resize', () => {
+                if (!bgCanvas.width || !bgCanvas.height) return;
+                const pad = window.innerWidth < 640 ? 16 : 32;
+                const maxW = Math.max(100, canvasWrapper.clientWidth - pad);
+                const maxH = Math.max(100, canvasWrapper.clientHeight - pad);
+                const ratio = Math.min(maxW / bgCanvas.width, maxH / bgCanvas.height);
+                paperContainer.style.width = `${Math.floor(bgCanvas.width * ratio)}px`;
+                paperContainer.style.height = `${Math.floor(bgCanvas.height * ratio)}px`;
+            });
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
